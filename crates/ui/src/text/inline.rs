@@ -105,6 +105,51 @@ impl Inline {
             return (is_selectable, false, None);
         }
 
+        // Handle double-click word selection under mouse cursor.
+        if let Some(word_pos) = text_view_state.word_selection_position() {
+            if let Ok(idx) = text_layout.index_for_position(word_pos) {
+                let len = self.text.len();
+                let mut offset = idx.min(len);
+                while offset > 0 && !self.text.is_char_boundary(offset) {
+                    offset -= 1;
+                }
+                if offset == len && len > 0 {
+                    offset = self.text.floor_char_boundary(len - 1);
+                }
+                if offset < len {
+                    let is_word_char = |c: char| c.is_alphanumeric() || c == '_';
+                    let clicked_char = self.text[offset..].chars().next().unwrap_or(' ');
+                    if is_word_char(clicked_char) {
+                        let mut start = offset;
+                        for (i, c) in self.text[..offset].char_indices().rev() {
+                            if is_word_char(c) {
+                                start = i;
+                            } else {
+                                break;
+                            }
+                        }
+                        let mut end = offset;
+                        for (rel_i, c) in self.text[offset..].char_indices() {
+                            if is_word_char(c) {
+                                end = offset + rel_i + c.len_utf8();
+                            } else {
+                                break;
+                            }
+                        }
+                        if end > start {
+                            return (true, true, Some((start..end).into()));
+                        }
+                    } else {
+                        let end = (offset + clicked_char.len_utf8()).min(len);
+                        if end > offset {
+                            return (true, true, Some((offset..end).into()));
+                        }
+                    }
+                }
+            }
+            return (is_selectable, true, None);
+        }
+
         let line_height = window.line_height();
         let selection_bounds = text_view_state.selection_bounds();
 

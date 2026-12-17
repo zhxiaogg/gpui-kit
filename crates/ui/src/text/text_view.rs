@@ -225,6 +225,8 @@ pub(crate) struct TextViewState {
     bounds: Bounds<Pixels>,
     /// The local (in TextView) position of the selection.
     selection_positions: (Option<Point<Pixels>>, Option<Point<Pixels>>),
+    /// Window-space position for double-click word selection.
+    word_selection_position: Option<Point<Pixels>>,
     /// Is current in selection.
     is_selecting: bool,
     is_selectable: bool,
@@ -241,6 +243,7 @@ impl TextViewState {
             focus_handle: Some(focus_handle),
             bounds: Bounds::default(),
             selection_positions: (None, None),
+            word_selection_position: None,
             is_selecting: false,
             is_selectable: false,
             list_state: ListState::new(0, gpui::ListAlignment::Top, px(1000.)),
@@ -259,13 +262,25 @@ impl TextViewState {
 
     fn clear_selection(&mut self) {
         self.selection_positions = (None, None);
+        self.word_selection_position = None;
         self.is_selecting = false;
     }
 
     fn start_selection(&mut self, pos: Point<Pixels>) {
         let pos = pos - self.bounds.origin;
         self.selection_positions = (Some(pos), Some(pos));
+        self.word_selection_position = None;
         self.is_selecting = true;
+    }
+
+    fn select_word_at(&mut self, pos: Point<Pixels>) {
+        self.selection_positions = (None, None);
+        self.word_selection_position = Some(pos);
+        self.is_selecting = false;
+    }
+
+    pub(crate) fn word_selection_position(&self) -> Option<Point<Pixels>> {
+        self.word_selection_position
     }
 
     fn update_selection(&mut self, pos: Point<Pixels>) {
@@ -280,6 +295,9 @@ impl TextViewState {
     }
 
     pub(crate) fn has_selection(&self) -> bool {
+        if self.word_selection_position.is_some() {
+            return true;
+        }
         if let (Some(start), Some(end)) = self.selection_positions {
             start != end
         } else {
@@ -711,13 +729,20 @@ impl Element for TextView {
 
             window.on_mouse_event({
                 let state = self.state.clone();
-                move |event: &MouseDownEvent, phase, _, cx| {
+                move |event: &MouseDownEvent, phase, window, cx| {
                     if !bounds.contains(&event.position) || !phase.bubble() {
                         return;
                     }
 
                     state.update(cx, |state, _| {
-                        state.start_selection(event.position);
+                        if event.click_count == 2 {
+                            state.select_word_at(event.position);
+                            if let Some(fh) = &state.focus_handle {
+                                fh.focus(window);
+                            }
+                        } else if event.click_count == 1 {
+                            state.start_selection(event.position);
+                        }
                     });
                     cx.notify(entity_id);
                 }
